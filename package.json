@@ -1,0 +1,11 @@
+{
+  "name": "fitnesstracker",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:generate": "npm run generate -w @fitnesstracker/db",
+    "db:verify": "npm run verify -w @fitnesstracker/db"
+  },
+  "engines": { "node": ">=22" }
+}
