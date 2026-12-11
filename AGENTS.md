@@ -14,7 +14,7 @@ Conventions for anyone working in this repository: people and AI coding tools al
 - Never commit to `main` directly. Branch as `phase-N/short-description` or `fix/short-description`, open a pull request, and describe what changed and why.
 - Each pull request gets a Vercel preview deployment with its own Neon database branch.
 - Keep pull requests focused: one feature, fix or decision each.
-- CI must pass: `npm run typecheck` and `npm run db:verify`.
+- CI must pass: `npm run typecheck`, `npm test` and `npm run db:verify`.
 
 ## Database rules
 
