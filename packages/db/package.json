@@ -8,10 +8,14 @@
     "generate": "drizzle-kit generate",
     "migrate": "drizzle-kit migrate",
     "verify": "tsx scripts/verify-migrations.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test scripts/**/*.test.ts",
+    "import:sheets": "tsx scripts/import-spreadsheet/index.ts"
   },
   "dependencies": {
-    "drizzle-orm": "^0.45.4"
+    "csv-parse": "^7.0.3",
+    "drizzle-orm": "^0.45.4",
+    "postgres": "^4.3.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",

@@ -15,6 +15,7 @@ This repository is also a portfolio piece that documents the development process
 | [docs/spec.md](docs/spec.md) | What the product does and for whom |
 | [docs/data-model.md](docs/data-model.md) | How the data fits together, with a diagram |
 | [docs/roadmap.md](docs/roadmap.md) | Phases and what ships in each |
+| [docs/import.md](docs/import.md) | Importing the original spreadsheet history |
 | [docs/decisions/](docs/decisions/) | Architecture decision records: the *why* behind the choices |
 | [AGENTS.md](AGENTS.md) | Conventions every contributor, human or AI, follows |
 
