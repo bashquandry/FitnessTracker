@@ -10,11 +10,14 @@
  *
  * --dry-run imports into a throwaway in-memory Postgres and prints the result.
  * Otherwise it writes to DATABASE_URL in a single transaction: all or nothing.
+ * Neon URLs use Neon's HTTPS driver; any other Postgres uses a normal connection.
  */
 import { PGlite } from "@electric-sql/pglite";
+import { neon } from "@neondatabase/serverless";
 import { parse } from "csv-parse/sync";
 import { eq, isNull, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { drizzle as drizzleNeon } from "drizzle-orm/neon-http";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { drizzle as drizzlePostgres } from "drizzle-orm/postgres-js";
@@ -23,6 +26,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import postgres from "postgres";
 import * as s from "../../src/schema/index";
+import { isNeon } from "../db-url";
 import { buildImportPlan, type ImportPlan, type Sheets } from "./build";
 
 type Db = PgDatabase<PgQueryResultHKT, typeof s>;
@@ -42,10 +46,6 @@ const { values: args } = parseArgs({
 function readSheet(file: string): string[][] {
   const text = readFileSync(join(args.dir!, file), "utf8");
   return parse(text, { relax_column_count: true, skip_empty_lines: false });
-}
-
-async function chunked<T>(rows: T[], insert: (batch: T[]) => Promise<unknown>, size = 500) {
-  for (let i = 0; i < rows.length; i += size) await insert(rows.slice(i, i + size));
 }
 
 /** Reuse library rows (categories, exercises, supplements) that already exist. */
@@ -78,32 +78,52 @@ async function reuseExisting(db: Db, plan: ImportPlan) {
   return remap.size;
 }
 
-async function write(db: Db, plan: ImportPlan) {
+/** Refuses a second import for the same email and reuses existing library rows. */
+async function prepare(db: Db, plan: ImportPlan) {
+  const existing = await db.select().from(s.users).where(eq(sql`lower(${s.users.email})`, plan.user.email.toLowerCase()));
+  if (existing.length) throw new Error(`A user with ${plan.user.email} already exists; nothing was imported.`);
+  const reused = await reuseExisting(db, plan);
+  if (reused) console.log(`  reusing ${reused} existing library rows`);
+}
+
+/** Every insert, in dependency order, large tables in chunks. */
+function inserts(db: Db, plan: ImportPlan) {
+  const chunk = <T>(rows: T[], size = 500) =>
+    Array.from({ length: Math.ceil(rows.length / size) }, (_, i) => rows.slice(i * size, (i + 1) * size));
+  const q = [
+    db.insert(s.users).values(plan.user),
+    ...chunk(plan.categories).map((b) => db.insert(s.exerciseCategories).values(b)),
+    ...chunk(plan.exercises).map((b) => db.insert(s.exercises).values(b)),
+    ...chunk(plan.aliases).map((b) => db.insert(s.exerciseAliases).values(b).onConflictDoNothing()),
+    ...chunk(plan.prefs).map((b) => db.insert(s.userExercisePrefs).values(b)),
+    ...chunk(plan.equipment).map((b) => db.insert(s.equipmentItems).values(b)),
+    ...chunk(plan.supplements).map((b) => db.insert(s.supplements).values(b)),
+    ...chunk(plan.supplementSchedule).map((b) => db.insert(s.supplementScheduleItems).values(b)),
+    ...chunk(plan.goals).map((b) => db.insert(s.goals).values(b)),
+    ...chunk(plan.workouts).map((b) => db.insert(s.workouts).values(b)),
+    ...chunk(plan.blocks).map((b) => db.insert(s.workoutBlocks).values(b)),
+    ...chunk(plan.items).map((b) => db.insert(s.workoutItems).values(b)),
+    ...chunk(plan.weekTemplates).map((b) => db.insert(s.weekTemplates).values(b)),
+    ...chunk(plan.weekTemplateDays).map((b) => db.insert(s.weekTemplateDays).values(b)),
+    ...chunk(plan.sessions).map((b) => db.insert(s.workoutSessions).values(b)),
+    ...chunk(plan.sessionExercises).map((b) => db.insert(s.sessionExercises).values(b)),
+    ...chunk(plan.sets).map((b) => db.insert(s.sessionSets).values(b)),
+    ...chunk(plan.notes).map((b) => db.insert(s.notes).values(b)),
+  ];
+  return q;
+}
+
+/** Writes everything in one transaction (an interactive one, or a Neon HTTP batch). */
+async function write(db: Db, plan: ImportPlan, mode: "transaction" | "neon-batch") {
+  await prepare(db, plan);
+  if (mode === "neon-batch") {
+    // Neon's HTTP driver runs a batch as a single transaction.
+    const neonDb = db as unknown as { batch: (q: unknown[]) => Promise<unknown> };
+    await neonDb.batch(inserts(db, plan));
+    return;
+  }
   await db.transaction(async (tx) => {
-    const existing = await tx.select().from(s.users).where(eq(sql`lower(${s.users.email})`, plan.user.email.toLowerCase()));
-    if (existing.length) throw new Error(`A user with ${plan.user.email} already exists; nothing was imported.`);
-
-    const reused = await reuseExisting(tx as unknown as Db, plan);
-    if (reused) console.log(`  reusing ${reused} existing library rows`);
-
-    await tx.insert(s.users).values(plan.user);
-    if (plan.categories.length) await tx.insert(s.exerciseCategories).values(plan.categories);
-    if (plan.exercises.length) await tx.insert(s.exercises).values(plan.exercises);
-    if (plan.aliases.length) await tx.insert(s.exerciseAliases).values(plan.aliases).onConflictDoNothing();
-    await tx.insert(s.userExercisePrefs).values(plan.prefs);
-    await tx.insert(s.equipmentItems).values(plan.equipment);
-    if (plan.supplements.length) await tx.insert(s.supplements).values(plan.supplements);
-    await tx.insert(s.supplementScheduleItems).values(plan.supplementSchedule);
-    if (plan.goals.length) await tx.insert(s.goals).values(plan.goals);
-    await tx.insert(s.workouts).values(plan.workouts);
-    await tx.insert(s.workoutBlocks).values(plan.blocks);
-    await tx.insert(s.workoutItems).values(plan.items);
-    await tx.insert(s.weekTemplates).values(plan.weekTemplates);
-    await tx.insert(s.weekTemplateDays).values(plan.weekTemplateDays);
-    await chunked(plan.sessions, (b) => tx.insert(s.workoutSessions).values(b));
-    await chunked(plan.sessionExercises, (b) => tx.insert(s.sessionExercises).values(b));
-    await chunked(plan.sets, (b) => tx.insert(s.sessionSets).values(b));
-    await chunked(plan.notes, (b) => tx.insert(s.notes).values(b));
+    for (const query of inserts(tx as unknown as Db, plan)) await query;
   });
 }
 
@@ -164,7 +184,7 @@ async function main() {
     const client = new PGlite();
     const db = drizzlePglite({ client, schema: s, casing: "snake_case" });
     await migrate(db, { migrationsFolder: new URL("../../migrations", import.meta.url).pathname });
-    await write(db as unknown as Db, plan);
+    await write(db as unknown as Db, plan, "transaction");
     console.log("✓ dry run: import succeeded against a fresh in-memory database");
     await client.close();
     return;
@@ -172,10 +192,16 @@ async function main() {
 
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set.");
-  const client = postgres(url, { max: 1 });
-  const db = drizzlePostgres({ client, schema: s, casing: "snake_case" });
-  await write(db as unknown as Db, plan);
-  await client.end();
+  if (isNeon(url)) {
+    // HTTPS only: works from serverless functions and behind HTTPS-only proxies.
+    const db = drizzleNeon({ client: neon(url), schema: s, casing: "snake_case" });
+    await write(db as unknown as Db, plan, "neon-batch");
+  } else {
+    const client = postgres(url, { max: 1 });
+    const db = drizzlePostgres({ client, schema: s, casing: "snake_case" });
+    await write(db as unknown as Db, plan, "transaction");
+    await client.end();
+  }
   console.log("✓ import committed");
 }
 

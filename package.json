@@ -10,7 +10,8 @@
     "db:generate": "npm run generate -w @fitnesstracker/db",
     "db:verify": "npm run verify -w @fitnesstracker/db",
     "test": "npm run test --workspaces --if-present",
-    "db:import": "npm run import:sheets -w @fitnesstracker/db --"
+    "db:import": "npm run import:sheets -w @fitnesstracker/db --",
+    "db:migrate": "npm run migrate -w @fitnesstracker/db"
   },
   "engines": {
     "node": ">=22"
