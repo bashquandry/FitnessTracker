@@ -20,5 +20,5 @@ Each phase is a GitHub milestone. Work lands through pull requests, each with a 
 - [x] Database schema (Drizzle) and first migration
 - [x] Migration test against a real Postgres engine, run in CI
 - [ ] Seed data: shared exercise library and sample (fake) user
-- [ ] History import script (reads from `data/private/`, never committed)
+- [x] History import script (reads from `data/private/`, never committed); see [import.md](import.md)
 - [ ] Connect Vercel and Neon; confirm preview database branches

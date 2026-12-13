@@ -1,11 +1,18 @@
 {
   "name": "fitnesstracker",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
     "db:generate": "npm run generate -w @fitnesstracker/db",
-    "db:verify": "npm run verify -w @fitnesstracker/db"
+    "db:verify": "npm run verify -w @fitnesstracker/db",
+    "test": "npm run test --workspaces --if-present",
+    "db:import": "npm run import:sheets -w @fitnesstracker/db --"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }
